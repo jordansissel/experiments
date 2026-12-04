@@ -230,7 +230,7 @@
 				makeEditable(el.childNodes[0]);
 			});
 
-			document.addEventListener("dragover", (ev) => {
+			document.body.addEventListener("dragover", (ev) => {
 				// Stop the default dragover so I can provide my own drop handling.
 				// Without this, the 'drop' event listener is never invoked.
 				ev.preventDefault();
