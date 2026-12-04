@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html>
+	<head>
+		<meta name="viewport" content="width=device-width, initial-scale=1">
+		<style>
+		* {
+			box-sizing: border-box;
+		}
+
+		html {
+			margin: 0;
+			width: 100%;
+			height: 100%;
+		}
+
+		body {
+			margin: 0;
+
+			/* Make it possible for children to be absolute positioned */
+			position: relative;
+
+			width: 100%;
+			height: 100%;
+		}
+
+		.draggable {
+			anchor-name: --item;
+
+			/* use nearest anchor in subtree with same name */
+			anchor-scope: all;
+		}
+
+		.draggable > [popover] {
+			position-anchor: --item;
+
+			/* normalize the font even if this popover is inside an element with a
+			 * different font size (like a h1, etc)
+			 */
+			font-size: 1rem;
+
+			/* Place popover above the element */
+			inset: unset;
+			bottom: calc(anchor(top) + 8px);
+			justify-self: anchor-center;
+			padding: 8px;
+
+			border-radius: 6px;
+			border: none;
+			background: hsla(0 0% 0% / 80%);
+			color: hsla(200 30% 90% / 100%);
+			box-shadow: 1px 1px 3px hsla(0 0% 0% / 50%);
+
+		  transition: opacity 0.2s, display 0.2s allow-discrete;
+
+			opacity: 0;
+
+		  &:popover-open {
+				opacity: 1;
+				transform: none;
+
+				@starting-style {
+					& {
+						opacity: 0;
+					}
+				}
+			}
+		}
+
+		[popover].clue {
+			font-size: 0.7rem;
+		}
+
+		[popover=hint].status {
+			border-radius: 6px;
+			border: none;
+
+			background-color: hsla(0 0% 0% / 10%);
+			color: hsla(200 30% 20% / 90%);
+			box-shadow: 1px 1px 3px hsla(0 0% 0% / 50%);
+			justify-self: unset;
+		}
+
+
+		[draggable] {
+			cursor: grab;
+
+			--duration: 0.1s;
+
+			/* dragstart event's layerX and layerY do not compensate for the element's margin. */
+			margin: default;
+
+			outline-style: solid;
+			outline-width: 0px;
+			outline-color: hsla(180 50% 70% / 30%);
+			transition: outline-color var(--duration),
+									outline-width var(--duration);
+		}
+
+		[draggable=true]:hover {
+			outline-color: hsla(180 50% 70% / 80%);
+			outline-width: 4px;
+		}
+		</style>
+		<script>
+		document.addEventListener("readystatechange", (e) => {
+			if (e.target.readyState === "complete") {
+				begin();
+			}
+		});
+
+		var dragging = undefined;
+		var pointer = undefined;
+
+		const enableControl = (el) => {
+			el.classList.add("draggable");
+			el.style.setProperty("position", "absolute");
+			el.setAttribute("draggable", true);
+
+			el.addEventListener("dragstart", (ev) => {
+				dragging = {
+					element: ev.target,
+					layerX: ev.layerX,
+					layerY: ev.layerY,
+				}
+			});
+
+			const content = el.childNodes[0];
+
+			content.addEventListener("dblclick", (ev) => {
+				ev.preventDefault();
+				makeEditable(content);
+			});
+
+			const finishEditing = function () {
+				const editable = content.getAttribute("contentEditable");
+				if (editable) {
+					window.getSelection().empty();
+					content.removeAttribute("contenteditable");
+					el.setAttribute("draggable", true);
+				}
+			}
+			content.addEventListener("keypress", (ev) => {
+				if (ev.code == "Escape") {
+					finishEditing();
+				}
+			});
+
+			content.addEventListener("blur", (ev) => {
+				finishEditing();
+			});
+
+			const hover = document.createElement("div");
+			hover.classList.add("clue");
+			hover.setAttribute("popover", "auto");
+			hover.setAttribute("contenteditable", "false");
+			hover.innerText = "double-click to edit";
+			el.appendChild(hover);
+
+			el.addEventListener("mouseenter", (ev) => {
+				const editable = content.getAttribute("contentEditable");
+				if (editable) {
+				} else {
+					hover.showPopover();
+				}
+			});
+
+			el.addEventListener("mouseleave", (ev) => {
+				hover.hidePopover();
+			});
+
+			const status = document.createElement("div");
+			status.classList.add("status");
+			status.setAttribute("popover", "hint");
+			status.setAttribute("contenteditable", "false");
+			status.innerText = "Editing Text ...";
+			el.appendChild(status);
+
+			content.addEventListener("dblclick", (ev) => {
+				status.showPopover();
+			});
+
+			content.addEventListener("blur", (ev) => {
+				status.hidePopover();
+			});
+		};
+
+		const makeEditable = (el) => {
+			el.setAttribute("contenteditable", "true");
+			el.focus();
+			window.getSelection().selectAllChildren(el);
+			el.parentNode.setAttribute("draggable", "false");
+			el.parentNode.querySelectorAll("[popover].status").forEach((el) => el.showPopover());
+		}
+
+		const newSection = function(text) {
+			const el = document.createElement("div");
+			const content = document.createElement("section");
+			const placeholder = document.createTextNode(text === undefined ? "Text..." : text);
+			content.appendChild(placeholder);
+			el.appendChild(content);
+			enableControl(el)
+
+			return el;
+		}
+
+		const begin = () => {
+			// Track mouse movement so a keystroke can insert a new element at the pointer location
+			document.body.addEventListener("mousemove", (ev) => {
+				if (ev.target === document.body) {
+					pointer = {
+						x: ev.layerX,
+						y: ev.layerY,
+					}
+				}
+			});
+
+			// When 't' is released, insert a new text node at the pointer
+			document.body.addEventListener("keyup", (ev) => {
+				if (ev.target != document.body) return;
+				if (ev.code != "KeyT") return;
+
+				const el = newSection("Text...");
+
+				/* Insert near the mouse pointer */
+				el.style.setProperty("left", `${pointer.x}px`);
+				el.style.setProperty("top", `${pointer.y}px`);
+
+				document.body.appendChild(el);
+
+				makeEditable(el.childNodes[0]);
+			});
+
+			document.addEventListener("dragover", (ev) => {
+				// Stop the default dragover so I can provide my own drop handling.
+				// Without this, the 'drop' event listener is never invoked.
+				ev.preventDefault();
+			});
+
+			document.addEventListener("drop", (ev) => {
+				ev.preventDefault();
+
+				const item = dragging;
+				dragging = undefined;
+
+				const marginTop = window.getComputedStyle(item.element).getPropertyValue("margin-top");
+				const marginLeft = window.getComputedStyle(item.element).getPropertyValue("margin-left");
+
+				// XXX: layerX/layerY are using the receiving element position, and this might not
+				// be the top-level element. Might need to walk offsetParent to find it.
+				const x = ev.layerX - item.layerX - parseFloat(marginLeft);
+				const y = ev.layerY - item.layerY - parseFloat(marginTop);
+
+				item.element.style.setProperty("left", `${x}px`);
+				item.element.style.setProperty("top", `${y}px`);
+			});
+
+			const initial = newSection("Hello world!");
+			initial.style.setProperty("font-size", "2rem");
+			document.body.appendChild(initial);
+		}
+		</script>
+	</head>
+	<body>
+	</body>
+</html>
