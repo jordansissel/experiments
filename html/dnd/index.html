@@ -117,6 +117,7 @@
 			el.setAttribute("draggable", true);
 
 			el.addEventListener("dragstart", (ev) => {
+				console.log("Drag start", el);
 				dragging = {
 					element: ev.target,
 					layerX: ev.layerX,
@@ -126,62 +127,65 @@
 
 			const content = el.childNodes[0];
 
-			content.addEventListener("dblclick", (ev) => {
-				ev.preventDefault();
-				makeEditable(content);
-			});
+			if (content !== undefined && content.getAttribute !== undefined) {
+				console.log(content);
+				content.addEventListener("dblclick", (ev) => {
+					ev.preventDefault();
+					makeEditable(content);
+				});
 
-			const finishEditing = function () {
-				const editable = content.getAttribute("contentEditable");
-				if (editable) {
-					window.getSelection().empty();
-					content.removeAttribute("contenteditable");
-					el.setAttribute("draggable", true);
+				const finishEditing = function () {
+					const editable = content.getAttribute("contentEditable");
+					if (editable) {
+						window.getSelection().empty();
+						content.removeAttribute("contenteditable");
+						el.setAttribute("draggable", true);
+					}
 				}
-			}
-			content.addEventListener("keypress", (ev) => {
-				if (ev.code == "Escape") {
+				content.addEventListener("keypress", (ev) => {
+					if (ev.code == "Escape") {
+						finishEditing();
+					}
+				});
+
+				content.addEventListener("blur", (ev) => {
 					finishEditing();
-				}
-			});
+				});
 
-			content.addEventListener("blur", (ev) => {
-				finishEditing();
-			});
+				const hover = document.createElement("div");
+				hover.classList.add("clue");
+				hover.setAttribute("popover", "auto");
+				hover.setAttribute("contenteditable", "false");
+				hover.innerText = "double-click to edit";
+				el.appendChild(hover);
 
-			const hover = document.createElement("div");
-			hover.classList.add("clue");
-			hover.setAttribute("popover", "auto");
-			hover.setAttribute("contenteditable", "false");
-			hover.innerText = "double-click to edit";
-			el.appendChild(hover);
+				el.addEventListener("mouseenter", (ev) => {
+					const editable = content.getAttribute("contentEditable");
+					if (editable) {
+					} else {
+						hover.showPopover();
+					}
+				});
 
-			el.addEventListener("mouseenter", (ev) => {
-				const editable = content.getAttribute("contentEditable");
-				if (editable) {
-				} else {
-					hover.showPopover();
-				}
-			});
+				el.addEventListener("mouseleave", (ev) => {
+					hover.hidePopover();
+				});
 
-			el.addEventListener("mouseleave", (ev) => {
-				hover.hidePopover();
-			});
+				const status = document.createElement("div");
+				status.classList.add("status");
+				status.setAttribute("popover", "hint");
+				status.setAttribute("contenteditable", "false");
+				status.innerText = "Editing Text ...";
+				el.appendChild(status);
 
-			const status = document.createElement("div");
-			status.classList.add("status");
-			status.setAttribute("popover", "hint");
-			status.setAttribute("contenteditable", "false");
-			status.innerText = "Editing Text ...";
-			el.appendChild(status);
+				content.addEventListener("dblclick", (ev) => {
+					status.showPopover();
+				});
 
-			content.addEventListener("dblclick", (ev) => {
-				status.showPopover();
-			});
-
-			content.addEventListener("blur", (ev) => {
-				status.hidePopover();
-			});
+				content.addEventListener("blur", (ev) => {
+					status.hidePopover();
+				});
+			}
 		};
 
 		const makeEditable = (el) => {
@@ -233,25 +237,85 @@
 			document.body.addEventListener("dragover", (ev) => {
 				// Stop the default dragover so I can provide my own drop handling.
 				// Without this, the 'drop' event listener is never invoked.
-				ev.preventDefault();
+				//console.log("Data transfer??", ev.dataTransfer.items);
+				if (ev.dataTransfer.items.length > 0) { 
+					//console.log("Data transfer", ev.dataTransfer.items);
+					ev.preventDefault();
+					const files = [... ev.dataTransfer.items].filter((i) => i.kind === "file");
+					for (const i of files) {
+						if (i.type.startsWith("image/")) {
+							console.log("Type", i.type);
+							ev.dataTransfer.dropEffect = "copy";
+						} 
+						//console.log(i);
+					}
+				} else {
+					ev.preventDefault();
+				}
 			});
 
 			document.addEventListener("drop", (ev) => {
 				ev.preventDefault();
 
-				const item = dragging;
-				dragging = undefined;
+				if (dragging !== undefined) {
+					const item = dragging;
+					dragging = undefined;
 
-				const marginTop = window.getComputedStyle(item.element).getPropertyValue("margin-top");
-				const marginLeft = window.getComputedStyle(item.element).getPropertyValue("margin-left");
+					const marginTop = window.getComputedStyle(item.element).getPropertyValue("margin-top");
+					const marginLeft = window.getComputedStyle(item.element).getPropertyValue("margin-left");
 
-				// XXX: layerX/layerY are using the receiving element position, and this might not
-				// be the top-level element. Might need to walk offsetParent to find it.
-				const x = ev.layerX - item.layerX - parseFloat(marginLeft);
-				const y = ev.layerY - item.layerY - parseFloat(marginTop);
+					// XXX: layerX/layerY are using the receiving element position, and this might not
+					// be the top-level element. Might need to walk offsetParent to find it.
+					const x = ev.layerX - item.layerX - parseFloat(marginLeft);
+					const y = ev.layerY - item.layerY - parseFloat(marginTop);
 
-				item.element.style.setProperty("left", `${x}px`);
-				item.element.style.setProperty("top", `${y}px`);
+					item.element.style.setProperty("left", `${x}px`);
+					item.element.style.setProperty("top", `${y}px`);
+				} else {
+					if (ev.dataTransfer.items.length > 0) {
+						console.log("Data transfer!");
+						for (const i of ev.dataTransfer.items) {
+							const el = ((i) => {
+								const f = i.getAsFile();
+
+								if (i.type === "image/svg+xml") {
+									// A temporary placeholder.
+									const img = document.createElement("div");
+
+									f.text().then((svg) => {
+										const root = (new DOMParser().parseFromString(svg, i.type));
+
+										root.documentElement.removeAttribute("width");
+										root.documentElement.removeAttribute("height");
+										img.appendChild(root.documentElement);
+									});
+									return img;
+								} else if (i.type.startsWith("image/")) {
+									// An image was dropped into the page from another program
+									const img = document.createElement("img");
+									img.src = URL.createObjectURL(f);
+									img.alt = f.name; // this may be better than nothing.
+									return img;
+								} else {
+									console.warn("Unsupported drop type", i, f.name);
+								}
+							})(i);
+
+							if (el === undefined) {
+								continue;
+							}
+
+							el.style.setProperty("display", "block");
+							el.style.setProperty("position", "absolute");
+							el.style.setProperty("left", `${ev.layerX}px`);
+							el.style.setProperty("top", `${ev.layerY}px`);
+							el.style.setProperty("width", "200px");
+							enableControl(el);
+							console.log(`Position: ${ev.layerX},${ev.layerY}`);
+							document.body.appendChild(el);
+						}
+					}
+				}
 			});
 
 			const initial = newSection("Hello world!");
@@ -261,5 +325,6 @@
 		</script>
 	</head>
 	<body>
+		<i> Press 't' to insert a new text node wherever the cursor is. Double click on text to edit it. Drag it to move it around. </i>
 	</body>
 </html>
